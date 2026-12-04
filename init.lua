@@ -802,9 +802,10 @@ do
       local enabled_filetypes = {
         -- lua = true,
         -- python = true,
+        xml = true, -- also covers .xaml and .csproj
       }
       if enabled_filetypes[vim.bo[bufnr].filetype] then
-        return { timeout_ms = 500 }
+        return { timeout_ms = 2000 } -- xstyler is a .NET process and is slow to start
       else
         return nil
       end
@@ -813,8 +814,25 @@ do
       lsp_format = 'fallback', -- Use external formatters if configured below, otherwise use LSP formatting. Set to `false` to disable LSP formatting entirely.
     },
     -- You can also specify external formatters in here.
+    formatters = {
+      -- XAML Styler (dotnet tool install -g XamlStyler.Console); no stdin mode, conform formats a temp copy
+      xstyler = { command = 'xstyler', args = { '--file', '$FILENAME' }, stdin = false },
+      -- xstyler writes a UTF-8 BOM, which would show up as a U+FEFF character in the buffer; neovim already handles the BOM itself
+      strip_bom = {
+        format = function(_, _, lines, callback)
+          if lines[1] then lines[1] = lines[1]:gsub('^\239\187\191', '') end
+          callback(nil, lines)
+        end,
+      },
+      xmlformatter = { prepend_args = { '--indent', '2', '--blanks', '--eof-newline', '--selfclose', '--selfclose-space' } },
+    },
     formatters_by_ft = {
       html = { 'prettierd' },
+      -- .xaml and .csproj both get the 'xml' filetype, so pick the formatter by extension
+      xml = function(bufnr)
+        if vim.api.nvim_buf_get_name(bufnr):match '%.xaml$' then return { 'xstyler', 'strip_bom' } end
+        return { 'xmlformatter' }
+      end,
       -- rust = { 'rustfmt' },
       -- Conform can also run multiple formatters sequentially
       -- python = { "isort", "black" },
